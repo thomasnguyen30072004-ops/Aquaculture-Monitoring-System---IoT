@@ -1,0 +1,100 @@
+MAX31865 Pin	ESP32 Pin	Ghi chú
+VIN	           3V3	      Nguồn 3.3V
+GND	           GND	      Nối mass chung
+SCK	         GPIO 18      SPI Clock
+SDI (MOSI)	 GPIO 23     SPI Master Out
+SDO (MISO)	 GPIO 19      SPI Master In
+CS	         GPIO 5	     Chip Select (có thể đổi nếu muốn)
+RDY	(không cần nối)	Dây báo sẵn sàng, có thể bỏ qua
+
+
+
+
+Cảm biến PT100 (loại 2 dây) nối vào module:
+
+Một dây vào chân RTD+
+
+Dây còn lại vào RTD−
+
+Nếu module có 4 chân RTD (RTD+, RTD−, RTD−, RTD+), bạn nối theo cặp đầu ngoài cùng (2 dây ngoài cùng thường là cho 2-wire).
+
+
+
+
+/***********************************************************************
+ ***********************************************************************/
+
+#include <Adafruit_MAX31865.h>   // Thư viện Adafruit MAX31865
+
+//  Chân SPI ESP32
+#define MAX_CS   5
+#define MAX_MISO 19
+#define MAX_MOSI 23
+#define MAX_CLK  18
+
+//  Khởi tạo module MAX31865
+Adafruit_MAX31865 max = Adafruit_MAX31865(MAX_CS, MAX_MOSI, MAX_MISO, MAX_CLK);
+
+//  Cấu hình cảm biến
+#define WIRE_TYPE 2     // 2 dây
+#define RREF 430.0      // Điện trở tham chiếu (430Ω là mặc định)
+#define RNOMINAL 100.0  // Điện trở danh định PT100 = 100Ω @ 0°C
+
+//  Đặt ngưỡng cảnh báo
+#define TEMP_HIGH 32.0   // Ngưỡng trên (°C)
+#define TEMP_LOW  24.0   // Ngưỡng dưới (°C)
+
+//  (Tuỳ chọn) Chân xuất tín hiệu cảnh báo (buzzer hoặc LED)
+#define ALERT_PIN 2      // GPIO 2 trên ESP32 (có thể nối LED hoặc còi)
+
+void setup() {
+  Serial.begin(115200);
+  Serial.println("==== He thong do nhiet do PT100 (MAX31865 + ESP32) ====");
+
+  pinMode(ALERT_PIN, OUTPUT);
+  digitalWrite(ALERT_PIN, LOW);
+
+  // Khởi tạo cảm biến
+  max.begin(WIRE_TYPE);
+  Serial.println("Khoi tao MAX31865 thanh cong!");
+}
+
+void loop() {
+  // Đọc nhiệt độ 
+  float temperature = max.temperature(RNOMINAL, RREF);
+
+  // Hiển thị kết quả
+  Serial.print(" Nhiet do hien tai: ");
+  Serial.print(temperature, 2);
+  Serial.println(" °C");
+
+  // Kiểm tra lỗi cảm biến
+  uint8_t fault = max.readFault();
+  if (fault) {
+    Serial.print("⚠️ Loi cam bien: 0x"); Serial.println(fault, HEX);
+    if (fault & MAX31865_FAULT_HIGHTHRESH) Serial.println(" - Vuot nguong cao!");
+    if (fault & MAX31865_FAULT_LOWTHRESH)  Serial.println(" - Thap hon nguong!");
+    if (fault & MAX31865_FAULT_REFINLOW)   Serial.println(" - REF in thap!");
+    if (fault & MAX31865_FAULT_REFINHIGH)  Serial.println(" - REF in cao!");
+    if (fault & MAX31865_FAULT_RTDINLOW)   Serial.println(" - RTD in thap!");
+    if (fault & MAX31865_FAULT_OVUV)       Serial.println(" - Loi nguon (Over/Under voltage)!");=
+
+    max.clearFault();  // Xoá lỗi
+  }
+
+  // 🔔 Kiểm tra ngưỡng cảnh báo
+  if (temperature > TEMP_HIGH) {
+    Serial.println("🚨 CẢNH BÁO: NHIỆT ĐỘ VƯỢT NGƯỠNG TRÊN!");
+    digitalWrite(ALERT_PIN, HIGH);  // Bật LED/còi báo
+  } 
+  else if (temperature < TEMP_LOW) {
+    Serial.println("⚠️ CẢNH BÁO: NHIỆT ĐỘ THẤP HƠN NGƯỠNG!");
+    digitalWrite(ALERT_PIN, HIGH);  // Bật LED/còi báo
+  }
+  else {
+    digitalWrite(ALERT_PIN, LOW);   // Bình thường, tắt cảnh báo
+  }
+
+  Serial.println("-------------------------------------");
+  delay(1000); // đọc mỗi giây
+}
